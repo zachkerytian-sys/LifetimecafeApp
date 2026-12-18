@@ -1,8 +1,11 @@
-name: Build Android APK
+
+name: Build Lifetime Cafe Android APK
 
 on:
   push:
-    branches: [ main, master ]
+    branches:
+      - main
+      - master
   workflow_dispatch:
 
 permissions:
@@ -10,59 +13,89 @@ permissions:
 
 jobs:
   build-apk:
+    name: Build Android APK
     runs-on: ubuntu-latest
+
     steps:
-      - name: Checkout repository
+      # 1. Get source code
+      - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
+      # 2. Setup Node.js for Expo
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # 3. Setup Java
+      - name: Setup JDK 17
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 17
 
-      - name: Set up Android SDK
+      # 4. Install Android SDK
+      - name: Setup Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Prepare debug keystore
+      # 5. Install project dependencies
+      - name: Install Dependencies
         run: |
-          if [ -f debug.keystore.base64 ]; then
-            base64 -d debug.keystore.base64 > debug.keystore
-          elif [ ! -f debug.keystore ]; then
-            keytool -genkey -v \
-              -keystore debug.keystore \
-              -storepass android \
-              -alias androiddebugkey \
-              -keypass android \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
+          if [ -f package-lock.json ]; then
+            npm ci
+          else
+            npm install
           fi
 
+      # 6. Generate Android project if missing
+      - name: Prepare Expo Android Project
+        run: |
+          if [ ! -f android/gradlew ]; then
+            npx expo prebuild --platform android --no-install
+          fi
+
+          if [ ! -f android/gradlew ]; then
+            echo "ERROR: Android Gradle wrapper not found!"
+            exit 1
+          fi
+
+      # 7. Setup Gradle
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Build Debug APK
+      # 8. Build APK
+      - name: Build Lifetime Cafe APK
         run: |
+          cd android
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
 
-      - name: Rename APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk LifetimeCafe.apk
+      # 9. Rename APK
+      - name: Prepare APK
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk LifetimeCafe.apk
 
+      # 10. Upload APK
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: LifetimeCafe-APK
           path: LifetimeCafe.apk
+          if-no-files-found: error
+          retention-days: 30
 
+      # 11. Publish GitHub Release
       - name: Publish Latest APK Release
+        if: github.event_name == 'push'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest-apk
           name: Lifetime Cafe Latest APK
-          body: Download `LifetimeCafe.apk` below to install on your Android / Huawei device.
+          body: |
+            Lifetime Cafe Android Application
+
+            Download LifetimeCafe.apk and install it
+            on your Android device.
           files: LifetimeCafe.apk
           overwrite_files: true
           make_latest: true
