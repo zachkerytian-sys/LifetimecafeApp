@@ -1,0 +1,224 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user account and RBAC role assignment.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Firebase Auth UID matching document ID." },
+        "fullName": { "type": "string" },
+        "email": { "type": "string" },
+        "phone": { "type": "string" },
+        "role": { "type": "string", "enum": ["customer", "branch_admin", "management", "super_admin"] },
+        "branchId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["uid", "fullName", "email", "phone", "role", "branchId", "createdAt", "updatedAt"]
+    },
+    "Branch": {
+      "title": "Branch",
+      "description": "Lifetime Cafe branch metadata, availability status, and blocked dates.",
+      "type": "object",
+      "properties": {
+        "branchId": { "type": "string" },
+        "branchName": { "type": "string" },
+        "address": { "type": "string" },
+        "contactNumber": { "type": "string" },
+        "imageKey": { "type": "string" },
+        "operatingHours": { "type": "string" },
+        "isActive": { "type": "boolean" },
+        "blockedDates": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["branchId", "branchName", "address", "contactNumber", "imageKey", "operatingHours", "isActive", "blockedDates", "updatedAt"]
+    },
+    "EventPackage": {
+      "title": "EventPackage",
+      "description": "Branch-specific event package with pricing, inclusions, and add-ons.",
+      "type": "object",
+      "properties": {
+        "packageId": { "type": "string" },
+        "branchId": { "type": "string" },
+        "packageName": { "type": "string" },
+        "description": { "type": "string" },
+        "price": { "type": "number" },
+        "guestCapacity": { "type": "integer" },
+        "flexibleGuests": { "type": "boolean" },
+        "extraGuestPrice": { "type": "number" },
+        "inclusions": { "type": "array" },
+        "venueInclusions": { "type": "array" },
+        "amenities": { "type": "array" },
+        "addOns": { "type": "array" },
+        "termsAndConditions": { "type": "string" },
+        "imageKey": { "type": "string" },
+        "isAvailable": { "type": "boolean" },
+        "exclusiveSchedule": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["packageId", "branchId", "packageName", "description", "price", "guestCapacity", "flexibleGuests", "extraGuestPrice", "inclusions", "venueInclusions", "amenities", "addOns", "termsAndConditions", "imageKey", "isAvailable", "exclusiveSchedule", "createdAt", "updatedAt"]
+    },
+    "ScheduleLock": {
+      "title": "ScheduleLock",
+      "description": "Atomic slot lock preventing double bookings on exclusive branch schedules.",
+      "type": "object",
+      "properties": {
+        "branchId": { "type": "string" },
+        "eventDate": { "type": "string" },
+        "eventTime": { "type": "string" },
+        "bookingId": { "type": "string" },
+        "customerId": { "type": "string" },
+        "status": { "type": "string", "enum": ["active", "released"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["branchId", "eventDate", "eventTime", "bookingId", "customerId", "status", "createdAt"]
+    },
+    "Booking": {
+      "title": "Booking",
+      "description": "Customer event booking with mandatory 500 PHP downpayment and 48-hour edit deadline.",
+      "type": "object",
+      "properties": {
+        "bookingReference": { "type": "string" },
+        "customerId": { "type": "string" },
+        "customerName": { "type": "string" },
+        "contactNumber": { "type": "string" },
+        "email": { "type": "string" },
+        "branchId": { "type": "string" },
+        "branchName": { "type": "string" },
+        "packageId": { "type": "string" },
+        "packageName": { "type": "string" },
+        "eventType": { "type": "string" },
+        "eventDate": { "type": "string" },
+        "eventTime": { "type": "string" },
+        "eventEpochMillis": { "type": "integer" },
+        "guestCount": { "type": "integer" },
+        "selectedAddOns": { "type": "array" },
+        "totalAmount": { "type": "number" },
+        "requiredDownpayment": { "type": "number" },
+        "downpaymentPaid": { "type": "number" },
+        "remainingBalance": { "type": "number" },
+        "paymentStatus": { "type": "string", "enum": ["unpaid", "pending_verification", "verified", "rejected"] },
+        "bookingStatus": { "type": "string", "enum": ["Pending Payment", "Payment Verification", "Confirmed", "Cancelled", "Completed"] },
+        "specialRequests": { "type": "string" },
+        "modificationDeadlineMillis": { "type": "integer" },
+        "lockId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["bookingReference", "customerId", "customerName", "contactNumber", "email", "branchId", "branchName", "packageId", "packageName", "eventType", "eventDate", "eventTime", "eventEpochMillis", "guestCount", "selectedAddOns", "totalAmount", "requiredDownpayment", "downpaymentPaid", "remainingBalance", "paymentStatus", "bookingStatus", "specialRequests", "modificationDeadlineMillis", "lockId", "createdAt", "updatedAt"]
+    },
+    "PaymentRecord": {
+      "title": "PaymentRecord",
+      "description": "Downpayment submission and admin verification record.",
+      "type": "object",
+      "properties": {
+        "bookingId": { "type": "string" },
+        "bookingReference": { "type": "string" },
+        "customerId": { "type": "string" },
+        "customerName": { "type": "string" },
+        "branchId": { "type": "string" },
+        "branchName": { "type": "string" },
+        "amount": { "type": "number" },
+        "paymentMethod": { "type": "string" },
+        "receiptImageData": { "type": "string" },
+        "transactionReference": { "type": "string" },
+        "paymentStatus": { "type": "string", "enum": ["pending_verification", "verified", "rejected"] },
+        "rejectionReason": { "type": "string" },
+        "verifiedBy": { "type": "string" },
+        "verifiedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["bookingId", "bookingReference", "customerId", "customerName", "branchId", "branchName", "amount", "paymentMethod", "receiptImageData", "transactionReference", "paymentStatus", "rejectionReason", "verifiedBy", "createdAt", "updatedAt"]
+    },
+    "BookingModification": {
+      "title": "BookingModification",
+      "description": "Immutable history of booking edits and price differences.",
+      "type": "object",
+      "properties": {
+        "bookingId": { "type": "string" },
+        "bookingReference": { "type": "string" },
+        "branchId": { "type": "string" },
+        "customerId": { "type": "string" },
+        "previousDetails": { "type": "string" },
+        "newDetails": { "type": "string" },
+        "modifiedBy": { "type": "string" },
+        "modifiedByName": { "type": "string" },
+        "priceDifference": { "type": "number" },
+        "modifiedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["bookingId", "bookingReference", "branchId", "customerId", "previousDetails", "newDetails", "modifiedBy", "modifiedByName", "priceDifference", "modifiedAt"]
+    },
+    "AppNotification": {
+      "title": "AppNotification",
+      "description": "In-app booking and payment status notifications.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "branchId": { "type": "string" },
+        "audience": { "type": "string", "enum": ["customer", "branch_admin", "management"] },
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "isRead": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["userId", "branchId", "audience", "title", "message", "isRead", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable audit log of branch admin and management actions.",
+      "type": "object",
+      "properties": {
+        "actorId": { "type": "string" },
+        "actorName": { "type": "string" },
+        "actorRole": { "type": "string" },
+        "branchId": { "type": "string" },
+        "action": { "type": "string" },
+        "targetType": { "type": "string" },
+        "targetId": { "type": "string" },
+        "details": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["actorId", "actorName", "actorRole", "branchId", "action", "targetType", "targetId", "details", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profiles and RBAC roles."
+    },
+    "/branches/{branchId}": {
+      "schema": { "$ref": "#/entities/Branch" },
+      "description": "Six Lifetime Cafe branch records."
+    },
+    "/packages/{packageId}": {
+      "schema": { "$ref": "#/entities/EventPackage" },
+      "description": "Branch-managed event packages."
+    },
+    "/schedule_locks/{lockId}": {
+      "schema": { "$ref": "#/entities/ScheduleLock" },
+      "description": "Atomic schedule locks preventing simultaneous double bookings."
+    },
+    "/bookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/Booking" },
+      "description": "Event bookings with mandatory 500 PHP downpayment and 48h edit rule."
+    },
+    "/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/PaymentRecord" },
+      "description": "Downpayment proof submissions and verification status."
+    },
+    "/booking_modifications/{modificationId}": {
+      "schema": { "$ref": "#/entities/BookingModification" },
+      "description": "Booking modification audit history."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/AppNotification" },
+      "description": "Customer, branch admin, and management notifications."
+    },
+    "/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Administrative activity audit logs."
+    }
+  }
+}

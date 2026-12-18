@@ -1,0 +1,526 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HELPERS ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isCanonicalBranchId(branchId) {
+      return branchId in ['loreto', 'nabunturan', 'sta_josefa', 'bunawan', 'trento', 'san_francisco'];
+    }
+
+    function userDocExists() {
+      return isSignedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function currentUserData() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isBootstrappedOwner() {
+      return isSignedIn() &&
+        ('email_verified' in request.auth.token) &&
+        request.auth.token.email_verified == true &&
+        ('email' in request.auth.token) &&
+        request.auth.token.email == 'zachkerytian@gmail.com';
+    }
+
+    function isManagement() {
+      return isBootstrappedOwner() || (
+        userDocExists() &&
+        currentUserData().role in ['management', 'super_admin']
+      );
+    }
+
+    function isBranchAdmin(branchId) {
+      return isSignedIn() &&
+        isCanonicalBranchId(branchId) &&
+        userDocExists() &&
+        currentUserData().role == 'branch_admin' &&
+        currentUserData().branchId == branchId;
+    }
+
+    function isBranchOrManagement(branchId) {
+      return isBootstrappedOwner() || (
+        userDocExists() && (
+          currentUserData().role in ['management', 'super_admin'] ||
+          (isCanonicalBranchId(branchId) && currentUserData().role == 'branch_admin' && currentUserData().branchId == branchId)
+        )
+      );
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // --- ENTITY VALIDATORS ---
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'fullName', 'email', 'phone', 'role', 'branchId', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'fullName', 'email', 'phone', 'role', 'branchId', 'createdAt', 'updatedAt']) &&
+        data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 100 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 150 &&
+        data.phone is string && data.phone.size() <= 30 &&
+        data.role in ['customer', 'branch_admin', 'management', 'super_admin'] &&
+        data.branchId is string && (data.branchId == '' || isCanonicalBranchId(data.branchId)) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidBranch(data) {
+      return data.keys().hasAll(['branchId', 'branchName', 'address', 'contactNumber', 'imageKey', 'operatingHours', 'isActive', 'blockedDates', 'updatedAt']) &&
+        data.keys().hasOnly(['branchId', 'branchName', 'address', 'contactNumber', 'imageKey', 'operatingHours', 'isActive', 'blockedDates', 'updatedAt']) &&
+        isCanonicalBranchId(data.branchId) &&
+        data.branchName is string && data.branchName.size() >= 2 && data.branchName.size() <= 80 &&
+        data.address is string && data.address.size() >= 2 && data.address.size() <= 200 &&
+        data.contactNumber is string && data.contactNumber.size() <= 40 &&
+        data.imageKey is string && data.imageKey.size() <= 60 &&
+        data.operatingHours is string && data.operatingHours.size() <= 60 &&
+        data.isActive is bool &&
+        data.blockedDates is list && data.blockedDates.size() <= 200 &&
+        (data.blockedDates.size() == 0 || data.blockedDates[0] is string) &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidPackage(data) {
+      return data.keys().hasAll(['packageId', 'branchId', 'packageName', 'description', 'price', 'guestCapacity', 'flexibleGuests', 'extraGuestPrice', 'inclusions', 'venueInclusions', 'amenities', 'addOns', 'termsAndConditions', 'imageKey', 'isAvailable', 'exclusiveSchedule', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['packageId', 'branchId', 'packageName', 'description', 'price', 'guestCapacity', 'flexibleGuests', 'extraGuestPrice', 'inclusions', 'venueInclusions', 'amenities', 'addOns', 'termsAndConditions', 'imageKey', 'isAvailable', 'exclusiveSchedule', 'createdAt', 'updatedAt']) &&
+        isValidId(data.packageId) &&
+        isCanonicalBranchId(data.branchId) &&
+        data.packageName is string && data.packageName.size() >= 2 && data.packageName.size() <= 100 &&
+        data.description is string && data.description.size() <= 600 &&
+        (data.price is int || data.price is float) && data.price >= 500 && data.price <= 5000000 &&
+        data.guestCapacity is int && data.guestCapacity >= 1 && data.guestCapacity <= 1000 &&
+        data.flexibleGuests is bool &&
+        (data.extraGuestPrice is int || data.extraGuestPrice is float) && data.extraGuestPrice >= 0 && data.extraGuestPrice <= 50000 &&
+        data.inclusions is list && data.inclusions.size() <= 30 && (data.inclusions.size() == 0 || data.inclusions[0] is string) &&
+        data.venueInclusions is list && data.venueInclusions.size() <= 30 && (data.venueInclusions.size() == 0 || data.venueInclusions[0] is string) &&
+        data.amenities is list && data.amenities.size() <= 30 && (data.amenities.size() == 0 || data.amenities[0] is string) &&
+        data.addOns is list && data.addOns.size() <= 20 && (data.addOns.size() == 0 || data.addOns[0] is map) &&
+        data.termsAndConditions is string && data.termsAndConditions.size() <= 1200 &&
+        data.imageKey is string && data.imageKey.size() <= 60 &&
+        data.isAvailable is bool &&
+        data.exclusiveSchedule is bool &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isCanonicalSeedPackage(pkgId) {
+      return pkgId.matches('^seed_(loreto|nabunturan|sta_josefa|bunawan|trento|san_francisco)_[a-z0-9_]+$');
+    }
+
+    function isValidScheduleLock(data) {
+      return data.keys().hasAll(['branchId', 'eventDate', 'eventTime', 'bookingId', 'customerId', 'status', 'createdAt']) &&
+        data.keys().hasOnly(['branchId', 'eventDate', 'eventTime', 'bookingId', 'customerId', 'status', 'createdAt']) &&
+        isCanonicalBranchId(data.branchId) &&
+        data.eventDate is string && data.eventDate.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+        data.eventTime is string && data.eventTime.size() >= 3 && data.eventTime.size() <= 30 &&
+        isValidId(data.bookingId) &&
+        data.customerId is string && data.customerId.size() >= 1 && data.customerId.size() <= 128 &&
+        data.status in ['active', 'released'] &&
+        data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidBooking(data) {
+      return data.keys().hasOnly(['bookingReference', 'customerId', 'customerName', 'contactNumber', 'email', 'branchId', 'branchName', 'packageId', 'packageName', 'eventType', 'eventDate', 'eventTime', 'eventEpochMillis', 'guestCount', 'selectedAddOns', 'totalAmount', 'requiredDownpayment', 'downpaymentPaid', 'remainingBalance', 'paymentStatus', 'bookingStatus', 'specialRequests', 'modificationDeadlineMillis', 'lockId', 'createdAt', 'updatedAt']) &&
+        data.bookingReference is string && data.bookingReference.size() >= 4 && data.bookingReference.size() <= 40 &&
+        data.customerId is string && data.customerId.size() >= 1 && data.customerId.size() <= 128 &&
+        data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 100 &&
+        data.contactNumber is string && data.contactNumber.size() >= 5 && data.contactNumber.size() <= 30 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 150 &&
+        isCanonicalBranchId(data.branchId) &&
+        data.branchName is string && data.branchName.size() >= 2 && data.branchName.size() <= 80 &&
+        isValidId(data.packageId) &&
+        data.packageName is string && data.packageName.size() >= 2 && data.packageName.size() <= 100 &&
+        data.eventType in ['Birthday', 'Wedding', 'Anniversary', 'Christening', 'Reunion', 'Corporate Event', 'Other'] &&
+        data.eventDate is string && data.eventDate.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+        data.eventTime is string && data.eventTime.size() >= 3 && data.eventTime.size() <= 30 &&
+        data.eventEpochMillis is int && data.eventEpochMillis > 0 &&
+        data.guestCount is int && data.guestCount >= 1 && data.guestCount <= 1000 &&
+        data.selectedAddOns is list && data.selectedAddOns.size() <= 20 && (data.selectedAddOns.size() == 0 || data.selectedAddOns[0] is string) &&
+        (data.totalAmount is int || data.totalAmount is float) && data.totalAmount >= 500 && data.totalAmount <= 5000000 &&
+        (data.requiredDownpayment is int || data.requiredDownpayment is float) && data.requiredDownpayment == 500 &&
+        (data.downpaymentPaid is int || data.downpaymentPaid is float) && data.downpaymentPaid >= 0 && data.downpaymentPaid <= data.totalAmount &&
+        (data.remainingBalance is int || data.remainingBalance is float) && data.remainingBalance >= 0 &&
+        data.paymentStatus in ['unpaid', 'pending_verification', 'verified', 'rejected'] &&
+        data.bookingStatus in ['Pending Payment', 'Payment Verification', 'Confirmed', 'Cancelled', 'Completed'] &&
+        data.specialRequests is string && data.specialRequests.size() <= 600 &&
+        data.modificationDeadlineMillis is int && data.modificationDeadlineMillis == data.eventEpochMillis - 172800000 &&
+        data.lockId is string && data.lockId.size() <= 128 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidPayment(data) {
+      return data.keys().hasAll(['bookingId', 'bookingReference', 'customerId', 'customerName', 'branchId', 'branchName', 'amount', 'paymentMethod', 'receiptImageData', 'transactionReference', 'paymentStatus', 'rejectionReason', 'verifiedBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['bookingId', 'bookingReference', 'customerId', 'customerName', 'branchId', 'branchName', 'amount', 'paymentMethod', 'receiptImageData', 'transactionReference', 'paymentStatus', 'rejectionReason', 'verifiedBy', 'verifiedAt', 'createdAt', 'updatedAt']) &&
+        isValidId(data.bookingId) &&
+        data.bookingReference is string && data.bookingReference.size() >= 4 && data.bookingReference.size() <= 40 &&
+        data.customerId is string && data.customerId.size() >= 1 && data.customerId.size() <= 128 &&
+        data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 100 &&
+        isCanonicalBranchId(data.branchId) &&
+        data.branchName is string && data.branchName.size() >= 2 && data.branchName.size() <= 80 &&
+        (data.amount is int || data.amount is float) && data.amount >= 500 && data.amount <= 5000000 &&
+        data.paymentMethod in ['GCash', 'Maya', 'Bank Transfer'] &&
+        data.receiptImageData is string && data.receiptImageData.size() <= 350000 &&
+        data.transactionReference is string && data.transactionReference.size() >= 3 && data.transactionReference.size() <= 80 &&
+        data.paymentStatus in ['pending_verification', 'verified', 'rejected'] &&
+        data.rejectionReason is string && data.rejectionReason.size() <= 300 &&
+        data.verifiedBy is string && data.verifiedBy.size() <= 128 &&
+        (!('verifiedAt' in data) || data.verifiedAt == null || (data.verifiedAt is timestamp && data.verifiedAt <= request.time)) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidModification(data) {
+      return data.keys().hasAll(['bookingId', 'bookingReference', 'branchId', 'customerId', 'previousDetails', 'newDetails', 'modifiedBy', 'modifiedByName', 'priceDifference', 'modifiedAt']) &&
+        data.keys().hasOnly(['bookingId', 'bookingReference', 'branchId', 'customerId', 'previousDetails', 'newDetails', 'modifiedBy', 'modifiedByName', 'priceDifference', 'modifiedAt']) &&
+        isValidId(data.bookingId) &&
+        data.bookingReference is string && data.bookingReference.size() <= 40 &&
+        isCanonicalBranchId(data.branchId) &&
+        data.customerId is string && data.customerId.size() >= 1 && data.customerId.size() <= 128 &&
+        data.previousDetails is string && data.previousDetails.size() <= 600 &&
+        data.newDetails is string && data.newDetails.size() <= 600 &&
+        data.modifiedBy is string && data.modifiedBy.size() >= 1 && data.modifiedBy.size() <= 128 &&
+        data.modifiedByName is string && data.modifiedByName.size() <= 100 &&
+        (data.priceDifference is int || data.priceDifference is float) &&
+        data.modifiedAt is timestamp && data.modifiedAt <= request.time;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['userId', 'branchId', 'audience', 'title', 'message', 'isRead', 'createdAt']) &&
+        data.keys().hasOnly(['userId', 'branchId', 'audience', 'title', 'message', 'isRead', 'createdAt']) &&
+        data.userId is string && data.userId.size() <= 128 &&
+        data.branchId is string && (data.branchId == '' || isCanonicalBranchId(data.branchId)) &&
+        data.audience in ['customer', 'branch_admin', 'management'] &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.message is string && data.message.size() >= 1 && data.message.size() <= 500 &&
+        data.isRead is bool &&
+        data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['actorId', 'actorName', 'actorRole', 'branchId', 'action', 'targetType', 'targetId', 'details', 'createdAt']) &&
+        data.keys().hasOnly(['actorId', 'actorName', 'actorRole', 'branchId', 'action', 'targetType', 'targetId', 'details', 'createdAt']) &&
+        data.actorId is string && data.actorId.size() >= 1 && data.actorId.size() <= 128 &&
+        data.actorName is string && data.actorName.size() <= 100 &&
+        data.actorRole in ['branch_admin', 'management', 'super_admin'] &&
+        data.branchId is string && (data.branchId == 'all' || isCanonicalBranchId(data.branchId)) &&
+        data.action is string && data.action.size() >= 1 && data.action.size() <= 100 &&
+        data.targetType is string && data.targetType.size() >= 1 && data.targetType.size() <= 60 &&
+        data.targetId is string && data.targetId.size() <= 128 &&
+        data.details is string && data.details.size() <= 500 &&
+        data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    // --- COLLECTIONS ---
+
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isManagement());
+      allow list: if isManagement();
+
+      allow create: if isSignedIn() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == userId &&
+        (
+          (isBootstrappedOwner() && incoming().role in ['super_admin', 'customer']) ||
+          (incoming().role == 'customer' && incoming().branchId == '')
+        );
+
+      allow update: if isSignedIn() &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          (isManagement() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'role', 'branchId', 'updatedAt'])) ||
+          (isOwner(userId) &&
+            incoming().role == existing().role &&
+            incoming().branchId == existing().branchId &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'updatedAt']))
+        );
+
+      allow delete: if false;
+    }
+
+    match /branches/{branchId} {
+      allow get, list: if isSignedIn();
+
+      allow create: if isSignedIn() &&
+        isCanonicalBranchId(branchId) &&
+        isValidBranch(incoming()) &&
+        incoming().branchId == branchId &&
+        (isManagement() || !exists(/databases/$(database)/documents/branches/$(branchId)));
+
+      allow update: if isSignedIn() &&
+        isCanonicalBranchId(branchId) &&
+        isValidBranch(incoming()) &&
+        incoming().branchId == existing().branchId &&
+        (isBranchAdmin(branchId) || isManagement());
+
+      allow delete: if false;
+    }
+
+    match /packages/{packageId} {
+      allow get, list: if isSignedIn();
+
+      allow create: if isSignedIn() &&
+        isValidId(packageId) &&
+        isValidPackage(incoming()) &&
+        incoming().packageId == packageId &&
+        (
+          isBranchAdmin(incoming().branchId) ||
+          isManagement() ||
+          (isCanonicalSeedPackage(packageId) && !exists(/databases/$(database)/documents/packages/$(packageId)))
+        );
+
+      allow update: if isSignedIn() &&
+        isValidId(packageId) &&
+        isValidPackage(incoming()) &&
+        incoming().packageId == existing().packageId &&
+        incoming().branchId == existing().branchId &&
+        incoming().createdAt == existing().createdAt &&
+        (isBranchAdmin(existing().branchId) || isManagement());
+
+      allow delete: if isSignedIn() &&
+        isValidId(packageId) &&
+        (isBranchAdmin(existing().branchId) || isManagement());
+    }
+
+    match /schedule_locks/{lockId} {
+      allow get, list: if isSignedIn();
+
+      allow create: if isSignedIn() &&
+        isValidId(lockId) &&
+        isValidScheduleLock(incoming()) &&
+        incoming().customerId == request.auth.uid &&
+        incoming().status == 'active';
+
+      allow update: if isSignedIn() &&
+        isValidId(lockId) &&
+        isValidScheduleLock(incoming()) &&
+        incoming().branchId == existing().branchId &&
+        incoming().createdAt == existing().createdAt &&
+        (existing().customerId == request.auth.uid || isBranchAdmin(existing().branchId) || isManagement());
+
+      allow delete: if isSignedIn() &&
+        isValidId(lockId) &&
+        (existing().customerId == request.auth.uid || isBranchAdmin(existing().branchId) || isManagement());
+    }
+
+    match /bookings/{bookingId} {
+      allow get: if isSignedIn() && isValidId(bookingId) && (
+        existing().customerId == request.auth.uid ||
+        isBranchAdmin(existing().branchId) ||
+        isManagement()
+      );
+
+      allow list: if isSignedIn() && (
+        resource.data.customerId == request.auth.uid ||
+        isBranchAdmin(resource.data.branchId) ||
+        isManagement()
+      );
+
+      allow create: if isSignedIn() &&
+        isValidId(bookingId) &&
+        isValidBooking(incoming()) &&
+        incoming().customerId == request.auth.uid &&
+        incoming().requiredDownpayment == 500 &&
+        incoming().downpaymentPaid == 0 &&
+        incoming().remainingBalance == incoming().totalAmount &&
+        incoming().paymentStatus == 'unpaid' &&
+        incoming().bookingStatus == 'Pending Payment';
+
+      allow update: if isSignedIn() &&
+        isValidId(bookingId) &&
+        isValidBooking(incoming()) &&
+        incoming().customerId == existing().customerId &&
+        incoming().branchId == existing().branchId &&
+        incoming().bookingReference == existing().bookingReference &&
+        incoming().requiredDownpayment == existing().requiredDownpayment &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          // Tier 2A: Customer submitting payment proof (cannot auto-verify!)
+          (
+            existing().customerId == request.auth.uid &&
+            existing().bookingStatus in ['Pending Payment', 'Payment Verification'] &&
+            existing().paymentStatus in ['unpaid', 'rejected'] &&
+            incoming().paymentStatus == 'pending_verification' &&
+            incoming().bookingStatus == 'Payment Verification' &&
+            incoming().downpaymentPaid == existing().downpaymentPaid &&
+            incoming().remainingBalance == existing().remainingBalance &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['paymentStatus', 'bookingStatus', 'updatedAt'])
+          ) ||
+          // Tier 2B: Customer cancelling unpaid/pending booking
+          (
+            existing().customerId == request.auth.uid &&
+            existing().bookingStatus in ['Pending Payment', 'Payment Verification'] &&
+            incoming().bookingStatus == 'Cancelled' &&
+            incoming().downpaymentPaid == existing().downpaymentPaid &&
+            incoming().remainingBalance == existing().remainingBalance &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['bookingStatus', 'updatedAt'])
+          ) ||
+          // Tier 2C: Customer editing booking (STRICT 48-HOUR SERVER-TIME POLICY!)
+          (
+            existing().customerId == request.auth.uid &&
+            existing().bookingStatus in ['Pending Payment', 'Payment Verification', 'Confirmed'] &&
+            request.time.toMillis() <= existing().modificationDeadlineMillis &&
+            incoming().downpaymentPaid == existing().downpaymentPaid &&
+            incoming().remainingBalance == incoming().totalAmount - existing().downpaymentPaid &&
+            incoming().paymentStatus == existing().paymentStatus &&
+            incoming().bookingStatus == existing().bookingStatus &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'eventDate', 'eventTime', 'eventEpochMillis', 'modificationDeadlineMillis',
+              'guestCount', 'packageId', 'packageName', 'selectedAddOns',
+              'totalAmount', 'remainingBalance', 'specialRequests', 'lockId', 'updatedAt'
+            ])
+          ) ||
+          // Tier 1: Branch Admin (for their branch ONLY) or Management
+          (
+            isBranchOrManagement(existing().branchId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'downpaymentPaid', 'remainingBalance', 'paymentStatus', 'bookingStatus', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    match /payments/{paymentId} {
+      allow get: if isSignedIn() && isValidId(paymentId) && (
+        existing().customerId == request.auth.uid ||
+        isBranchOrManagement(existing().branchId)
+      );
+
+      allow list: if isSignedIn() && (
+        resource.data.customerId == request.auth.uid ||
+        isBranchOrManagement(resource.data.branchId)
+      );
+
+      allow create: if isSignedIn() &&
+        isValidId(paymentId) &&
+        isValidPayment(incoming()) &&
+        incoming().customerId == request.auth.uid &&
+        incoming().paymentStatus == 'pending_verification' &&
+        incoming().rejectionReason == '' &&
+        incoming().verifiedBy == '';
+
+      // Customers CANNOT modify original payment records; only authorized Branch Admin / Management can verify/reject.
+      allow update: if isSignedIn() &&
+        isValidId(paymentId) &&
+        isValidPayment(incoming()) &&
+        incoming().bookingId == existing().bookingId &&
+        incoming().customerId == existing().customerId &&
+        incoming().branchId == existing().branchId &&
+        incoming().amount == existing().amount &&
+        incoming().transactionReference == existing().transactionReference &&
+        incoming().createdAt == existing().createdAt &&
+        isBranchOrManagement(existing().branchId) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'paymentStatus', 'rejectionReason', 'verifiedBy', 'verifiedAt', 'updatedAt'
+        ]);
+
+      allow delete: if false;
+    }
+
+    match /booking_modifications/{modificationId} {
+      allow get: if isSignedIn() && isValidId(modificationId) && (
+        existing().customerId == request.auth.uid ||
+        isBranchAdmin(existing().branchId) ||
+        isManagement()
+      );
+
+      allow list: if isSignedIn() && (
+        resource.data.customerId == request.auth.uid ||
+        isBranchAdmin(resource.data.branchId) ||
+        isManagement()
+      );
+
+      allow create: if isSignedIn() &&
+        isValidId(modificationId) &&
+        isValidModification(incoming()) &&
+        (
+          (incoming().customerId == request.auth.uid && incoming().modifiedBy == request.auth.uid) ||
+          isBranchAdmin(incoming().branchId) ||
+          isManagement()
+        );
+
+      allow update, delete: if false;
+    }
+
+    match /notifications/{notificationId} {
+      allow get: if isSignedIn() && isValidId(notificationId) && (
+        existing().userId == request.auth.uid ||
+        (existing().audience == 'branch_admin' && isBranchAdmin(existing().branchId)) ||
+        isManagement()
+      );
+
+      allow list: if isSignedIn() && (
+        resource.data.userId == request.auth.uid ||
+        (resource.data.audience == 'branch_admin' && isBranchAdmin(resource.data.branchId)) ||
+        isManagement()
+      );
+
+      allow create: if isSignedIn() &&
+        isValidId(notificationId) &&
+        isValidNotification(incoming()) &&
+        incoming().isRead == false;
+
+      allow update: if isSignedIn() &&
+        isValidId(notificationId) &&
+        isValidNotification(incoming()) &&
+        (
+          existing().userId == request.auth.uid ||
+          (existing().audience == 'branch_admin' && isBranchAdmin(existing().branchId)) ||
+          isManagement()
+        ) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['isRead']);
+
+      allow delete: if isSignedIn() && isValidId(notificationId) && existing().userId == request.auth.uid;
+    }
+
+    match /audit_logs/{logId} {
+      allow get: if isSignedIn() && isValidId(logId) && (
+        isManagement() ||
+        isBranchAdmin(existing().branchId)
+      );
+
+      allow list: if isSignedIn() && (
+        isManagement() ||
+        isBranchAdmin(resource.data.branchId)
+      );
+
+      allow create: if isSignedIn() &&
+        isValidId(logId) &&
+        isValidAuditLog(incoming()) &&
+        incoming().actorId == request.auth.uid &&
+        (isManagement() || isBranchAdmin(incoming().branchId));
+
+      allow update, delete: if false;
+    }
+  }
+}

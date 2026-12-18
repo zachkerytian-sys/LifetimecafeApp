@@ -1,0 +1,6 @@
+{
+  "name": "Lifetime Cafe",
+  "description": "Multi-branch event booking, downpayment verification, and management app for Lifetime Cafe.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
